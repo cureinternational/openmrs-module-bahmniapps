@@ -17,7 +17,7 @@ describe("AdtController", function () {
         appService = jasmine.createSpyObj('appService', ['getAppDescriptor']);
         sessionService = jasmine.createSpyObj('sessionService', ['getLoginLocationUuid']);
         dispositionService = jasmine.createSpyObj('dispositionService', ['getDispositionActions']);
-        visitService = jasmine.createSpyObj('visitService', ['getVisitSummary', 'endVisit', 'endVisitAndCreateEncounter']);
+        visitService = jasmine.createSpyObj('visitService', ['getVisitSummary', 'endVisit', 'endVisitAndCreateEncounter', 'search']);
         encounterService = jasmine.createSpyObj('encounterService', ['create', 'discharge', 'buildEncounter']);
         ngDialog = jasmine.createSpyObj('ngDialog', ['openConfirm', 'close']);
         messagingService = jasmine.createSpyObj('messagingService', ['showMessage']);
@@ -54,6 +54,7 @@ describe("AdtController", function () {
 
         var visitServicePromise = specUtil.createServicePromise('getVisitSummary');
         visitService.getVisitSummary.and.returnValue(visitServicePromise);
+        visitService.search.and.returnValue(specUtil.simplePromise({data: {results: []}}));
         dispositionService.getDispositionActions.and.returnValue({});
         sessionService.getLoginLocationUuid.and.returnValue("someLocationUuid");
         auditLogService = jasmine.createSpyObj('auditLogService', ['log']);
@@ -91,8 +92,18 @@ describe("AdtController", function () {
         });
     };
 
+    // Admit re-reads the patient's active visit, so make the visit lookup return the given visit (or none).
+    var stubActiveVisit = function (visit) {
+        visitService.search.and.returnValue(specUtil.simplePromise({data: {results: visit ? [{uuid: visit.uuid}] : []}}));
+        if (visit) {
+            visitService.getVisitSummary.and.returnValue(specUtil.createFakePromise(visit));
+        }
+    };
+
     it("Should show confirmation dialog if patient's visit type is not defaultVisitType & enableAutoConvertToIPDVisit is set to false", function () {
         scope.visitSummary = {"visitType": "OPD"};
+        scope.patient = {uuid: '123'};
+        stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
         createController();
 
         scope.admit();
@@ -102,6 +113,7 @@ describe("AdtController", function () {
 
     it("Should not show confirmation dialog if patient's visit type is defaultVisitType", function () {
         scope.visitSummary = {"visitType": "IPD"};
+        stubActiveVisit({"visitType": "IPD", "uuid": "ipdVisitUuid"});
         scope.patient = {uuid: '123'};
         encounterService.create.and.callFake(function () {
             return {
@@ -133,6 +145,7 @@ describe("AdtController", function () {
         var encounterResponse = {patientUuid: '123', encounterUuid: 'uuid', encounterType: 'ADMISSION'};
         visitService.endVisitAndCreateEncounter.and.returnValue(specUtil.createFakePromise(encounterResponse));
         scope.visitSummary = {"visitType": "OPD"};
+        stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
         scope.patient = {uuid: '123'};
         encounterService.create.and.callFake(function () {
             return {
@@ -176,6 +189,100 @@ describe("AdtController", function () {
         expect(auditLogService.log).toHaveBeenCalledWith(scope.patient.uuid, 'CLOSE_VISIT', messageParamsForVisit, 'MODULE_LABEL_INPATIENT_KEY');
         expect(auditLogService.log).toHaveBeenCalledWith(scope.patient.uuid, 'EDIT_ENCOUNTER', messageParamsForEncounter, 'MODULE_LABEL_INPATIENT_KEY');
         expect(auditLogService.log).toHaveBeenCalledWith(scope.patient.uuid, 'OPEN_VISIT', messageParamsForVisit, 'MODULE_LABEL_INPATIENT_KEY');
+    });
+
+    describe("stale or missing visit summary at admit time", function () {
+        var encounterResponse = {patientUuid: '123', encounterUuid: 'uuid', encounterType: 'ADMISSION'};
+
+        var enableAutoConvert = function () {
+            appService.getAppDescriptor.and.returnValue({
+                getConfigValue: function (config) {
+                    if (config === "enableAutoConvertToIPDVisit") {
+                        return true;
+                    }
+                    return "IPD";
+                },
+                getExtensions: function () {
+                    return {maxPatientsPerBed: 2};
+                },
+                getConfig: function () {
+                }
+            });
+        };
+
+        beforeEach(function () {
+            scope.patient = {uuid: '123'};
+            scope.adtObservations = [];
+            visitService.endVisitAndCreateEncounter.and.returnValue(specUtil.createFakePromise(encounterResponse));
+            encounterService.buildEncounter.and.returnValue(encounterResponse);
+            encounterService.create.and.returnValue({
+                success: function (callback) {
+                    return callback({});
+                }
+            });
+        });
+
+        it("should auto-convert the OPD visit when the page was opened with no visit (visit/null) and an OPD visit exists now", function () {
+            enableAutoConvert();
+            stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
+            createController();
+            scope.visitSummary = null;
+
+            scope.admit();
+
+            expect(visitService.search).toHaveBeenCalledWith({patient: '123', v: 'custom:(uuid)', includeInactive: false});
+            expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("opdVisitUuid", encounterResponse);
+            expect(encounterService.create).not.toHaveBeenCalled();
+            expect(ngDialog.openConfirm).not.toHaveBeenCalled();
+        });
+
+        it("should switch to the current active visit when the loaded visit summary is a different visit", function () {
+            enableAutoConvert();
+            stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
+            createController();
+            scope.visitSummary = {"visitType": "IPD", "uuid": "oldIpdVisitUuid"};
+
+            scope.admit();
+
+            expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("opdVisitUuid", encounterResponse);
+        });
+
+        it("should create the admission in a new visit when the patient has no active visit any more", function () {
+            enableAutoConvert();
+            stubActiveVisit(null);
+            createController();
+            scope.visitSummary = {"visitType": "OPD", "uuid": "closedVisitUuid"};
+
+            scope.admit();
+
+            expect(visitService.endVisitAndCreateEncounter).not.toHaveBeenCalled();
+            expect(encounterService.create).toHaveBeenCalled();
+        });
+
+        it("should fall back to the loaded visit summary when refreshing the active visit fails", function () {
+            enableAutoConvert();
+            visitService.search.and.returnValue({
+                then: function () {
+                    return {
+                        then: function (successFn, failureFn) {
+                            failureFn();
+                            // a rejection handled by the failure callback resolves the rest of the chain
+                            return {
+                                then: function (afterFn) {
+                                    return afterFn({});
+                                }
+                            };
+                        }
+                    };
+                }
+            });
+            createController();
+            scope.visitSummary = {"visitType": "OPD", "uuid": "loadedVisitUuid"};
+
+            scope.admit();
+
+            expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("loadedVisitUuid", encounterResponse);
+        });
     });
 
     describe("draft discard on visit close", function () {
