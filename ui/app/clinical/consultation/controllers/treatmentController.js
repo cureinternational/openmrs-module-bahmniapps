@@ -32,13 +32,10 @@ angular.module('bahmni.clinical')
                     $scope.variableDoseTreatments = $scope.consultation.variableDoseTreatments = $scope.consultation.variableDoseTreatments || [];
                 };
 
-                var getDrugFromTreatment = function (drugOrder) {
-                    return drugOrder.drug;
-                };
-
-                var getPreviousDrugAlerts = function (treatments, getDrug) {
+                var getPreviousDrugAlerts = function () {
+                    var treatments = $scope.treatments;
                     treatments && treatments.forEach(function (drugOrder) {
-                        var drug = getDrug(drugOrder);
+                        var drug = drugOrder.drug;
                         var cdssAlerts = angular.copy($rootScope.cdssAlerts);
                         if (!cdssAlerts) return;
                         drugOrder.alerts = cdssAlerts.filter(function (cdssAlert) {
@@ -62,8 +59,7 @@ angular.module('bahmni.clinical')
                 $scope.$watch('consultation.newlyAddedTabTreatments', initializeTreatments);
                 $rootScope.$watch('cdssAlerts', function () {
                     if (!$rootScope.cdssAlerts) return;
-                    getPreviousDrugAlerts($scope.treatments, getDrugFromTreatment);
-                    getPreviousDrugAlerts($scope.variableDoseTreatments, getDrugFromTreatment);
+                    getPreviousDrugAlerts();
                 }, true);
 
                 $scope.enrollment = $stateParams.enrollment;

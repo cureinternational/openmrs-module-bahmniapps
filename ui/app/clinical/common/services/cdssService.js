@@ -1,38 +1,9 @@
 'use strict';
 
 angular.module('bahmni.clinical')
-    .service('cdssService', ['drugService', '$rootScope', 'treatmentService', '$log', 'messagingService', function (drugService, $rootScope, treatmentService, $log, messagingService) {
-        var SKIP_DOSAGE_CHECK_EXTENSION_URL = 'https://bahmni.org/fhir/StructureDefinition/skip-dosage-check';
-
-        var isVdpTreatment = function (medication) {
-            return !medication.uniformDosingType && angular.isArray(medication.stages);
-        };
-
-        var normalizeVdpMedicationForCdss = function (medication) {
-            var stages = medication.stages || [];
-            var stage = stages.filter(function (s) { return !s.isLoadingDose; })[0] || stages[0] || {};
-            var dose = parseFloat(stage.dose);
-            return angular.extend({}, medication, {
-                drugNameDisplay: medication.drugNameDisplay || medication.drugName,
-                durationInDays: medication.durationInDays || medication.totalDays || 1,
-                effectiveStartDate: medication.effectiveStartDate || medication.startDate,
-                doseUnits: medication.doseUnits || stage.unit || medication.units,
-                instructions: angular.isDefined(medication.instructions) ? medication.instructions : stage.instructions,
-                asNeeded: angular.isDefined(medication.asNeeded) ? medication.asNeeded : false,
-                skipDosageCheck: true,
-                uniformDosingType: {
-                    dose: isNaN(dose) ? stage.dose : dose,
-                    frequency: stage.frequency || 'Once a day'
-                }
-            });
-        };
-
+    .service('cdssService', ['drugService', '$rootScope', function (drugService, $rootScope) {
         var createMedicationRequest = function (medication, patientUuid, conceptSource) {
-            if (isVdpTreatment(medication)) {
-                medication = normalizeVdpMedicationForCdss(medication);
-            }
-            return extractCodeInfo(medication, conceptSource).then(function (extracted) {
-                var coding = extracted.coding;
+            return extractCodeInfo(medication, conceptSource).then(function (coding) {
                 var medicationRequest = {
                     resourceType: 'MedicationRequest',
                     id: medication.uuid,
@@ -88,12 +59,6 @@ angular.module('bahmni.clinical')
                     ]
 
                 };
-                if (medication.skipDosageCheck) {
-                    medicationRequest.extension = [{
-                        url: SKIP_DOSAGE_CHECK_EXTENSION_URL,
-                        valueBoolean: true
-                    }];
-                }
                 return {
                     resource: medicationRequest
                 };
@@ -250,53 +215,20 @@ angular.module('bahmni.clinical')
 
         var getAlerts = function (cdssEnabled, consultation, patient) {
             if (cdssEnabled) {
-                var newlyAdded = consultation.newlyAddedTabTreatments;
-                var medicationTab = newlyAdded && newlyAdded.allMedicationTabConfig;
-                var newMedications = medicationTab ? medicationTab.treatments.concat(medicationTab.orderSetTreatments) : [];
-                newMedications = newMedications.concat(consultation.variableDoseTreatments || []);
-                if (newMedications.some(function (medication) {
-                    return medication.drug && !medication.route;
-                })) {
-                    messagingService.showMessage('error', 'CDSS_ROUTE_NOT_SELECTED');
-                }
-                return loadActiveOrders(consultation, patient).then(function (activeOrders) {
-                    if (activeOrders === null) {
-                        return null;
-                    }
-                    var consultationData = angular.copy(consultation);
-                    consultationData.patient = patient;
-                    consultationData.activeAndScheduledDrugOrders = angular.copy(activeOrders);
-                    return addDrugReferenceMaps(consultationData.activeAndScheduledDrugOrders).then(function () {
-                        return consultationData;
-                    });
-                }).then(function (consultationData) {
-                    if (!consultationData) {
-                        return;
-                    }
-                    var newlyAdded = consultationData.newlyAddedTabTreatments;
-                    var orderSetTreatments = newlyAdded ? newlyAdded.allMedicationTabConfig.orderSetTreatments : [];
-                    var drafts = newlyAdded ? newlyAdded.allMedicationTabConfig.treatments : [];
-                    var vdpTreatments = consultationData.variableDoseTreatments || [];
-                    consultationData.draftDrug = drafts.concat(orderSetTreatments).concat(vdpTreatments);
-                    consultationData.draftDrug = consultationData.draftDrug.concat(getSavedOrdersForCdss(consultationData, consultationData.draftDrug));
-                    consultationData.draftDrug = consultationData.draftDrug.filter(function (medication) {
-                        return isVdpTreatment(medication) || (medication.uniformDosingType && medication.uniformDosingType.frequency);
-                    });
-                    var params = createParams(consultationData);
-                    return createFhirBundle(params.patient, params.conditions, params.medications, params.diagnosis)
-                    .then(function (fhirResult) {
-                        var bundle = fhirResult.bundle;
-                        if (afterSave && isPatientOnlyBundle(bundle)) {
-                            return;
-                        }
-                        return drugService.sendDiagnosisDrugBundle(bundle).then(function (response) {
-                            var alerts = response.data;
-                            var existingAlerts = $rootScope.cdssAlerts || [];
-                            if (afterSave && (!alerts || alerts.length === 0)) {
-                                return;
-                            }
-                            $rootScope.cdssAlerts = addNewAlerts(alerts, existingAlerts, bundle, fhirResult.conceptSource);
-                        });
+                var consultationData = angular.copy(consultation);
+                consultationData.patient = patient;
+
+                var orderSetTreatments = consultationData.newlyAddedTabTreatments ? consultationData.newlyAddedTabTreatments.allMedicationTabConfig.orderSetTreatments : [];
+                var drafts = consultationData.newlyAddedTabTreatments ? consultationData.newlyAddedTabTreatments.allMedicationTabConfig.treatments : [];
+                consultationData.draftDrug = drafts.concat(orderSetTreatments);
+                var params = createParams(consultationData);
+                createFhirBundle(params.patient, params.conditions, params.medications, params.diagnosis)
+                .then(function (bundle) {
+                    var cdssAlerts = drugService.sendDiagnosisDrugBundle(bundle);
+                    cdssAlerts.then(function (response) {
+                        var alerts = response.data;
+                        var existingAlerts = $rootScope.cdssAlerts || [];
+                        $rootScope.cdssAlerts = addNewAlerts(alerts, existingAlerts, bundle);
                     });
                 });
             }
