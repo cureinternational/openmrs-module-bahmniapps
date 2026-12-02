@@ -162,3 +162,7 @@ CVE-2026-106446
 CVE-2026-111181
 GHSA-mrv2-3pqr-j5jr
 CVE-2026-118664
+# cross-spawn: command injection on Windows when spawning batch files; fixed in 7.1.0, 6.0.7 (micro-frontends 7.0.3, ui 5.1.0/6.0.5)
+CVE-2026-137199
+# ws: memory exhaustion DoS via unbounded automatic pong responses; fixed in 8.23.0 etc. (micro-frontends 8.13.0)
+CVE-2026-140009
