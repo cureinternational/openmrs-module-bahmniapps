@@ -11,7 +11,7 @@ describe('FormPrintService', function () {
             observationsService = jasmine.createSpyObj('observationsService', ['fetch']);
             encounterService = jasmine.createSpyObj('encounterService', ['findByEncounterUuid']);
             visitService = jasmine.createSpyObj('visitService', ['getVisitSummary']);
-            allergyService = jasmine.createSpyObj('allergyService', ['getAllergyForPatient']);
+            allergyService = jasmine.createSpyObj('allergyService', ['fetchAndProcessAllergies']);
             var mockAppDescriptor = jasmine.createSpyObj('appDescriptor', ['getConfigValue']);
             mockAppDescriptor.getConfigValue.and.returnValue(undefined);
             var mockAppService = jasmine.createSpyObj('appService', ['getAppDescriptor']);
@@ -61,9 +61,9 @@ describe('FormPrintService', function () {
         });
     };
 
-    var mockAllergyService = function (data) {
-        allergyService.getAllergyForPatient.and.callFake(function () {
-            return q.when(data);
+    var mockAllergyService = function (allergiesText) {
+        allergyService.fetchAndProcessAllergies.and.callFake(function () {
+            return q.when(allergiesText || '');
         });
     };
 
@@ -122,7 +122,7 @@ describe('FormPrintService', function () {
         expect(diagnosisService.getPatientDiagnosis).toHaveBeenCalledWith('patientUuid');
         expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
         expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
-        expect(allergyService.getAllergyForPatient).toHaveBeenCalledWith('patientUuid');
+        expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
     });
 
     it('should handle print for the given print data for non coded diagnosis', function () {
@@ -180,7 +180,7 @@ describe('FormPrintService', function () {
         expect(diagnosisService.getPatientDiagnosis).toHaveBeenCalledWith('patientUuid');
         expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
         expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
-        expect(allergyService.getAllergyForPatient).toHaveBeenCalledWith('patientUuid');
+        expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
     });
 
     it('should handle print for the given print data for coded diagnosis without mappings', function () {
@@ -238,7 +238,7 @@ describe('FormPrintService', function () {
         expect(diagnosisService.getPatientDiagnosis).toHaveBeenCalledWith('patientUuid');
         expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
         expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
-        expect(allergyService.getAllergyForPatient).toHaveBeenCalledWith('patientUuid');
+        expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
     });
 
     it('should handle print for the given print data for multiple diagnosis', function () {
@@ -381,6 +381,6 @@ describe('FormPrintService', function () {
         expect(diagnosisService.getPatientDiagnosis).toHaveBeenCalledWith('patientUuid');
         expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
         expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
-        expect(allergyService.getAllergyForPatient).toHaveBeenCalledWith('patientUuid');
+        expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
     });
 });
