@@ -106,7 +106,7 @@ describe('FormPrintService', function () {
             "conceptNameToDisplay": "WEIGHT",
             "valueAsString": "72.0"
         }]}
-        var allergyResponse = { data: [{}] };
+        var allergyResponse = '';
         var encounterResponse = { data: { encounterUuid: 'encounterUuid', visitUuid: 'visitUuid' }};
         var visitSummaryResponse = { data: {visitUuid: 'visitUuid', visitType: 'OPD'}}
         
@@ -123,6 +123,7 @@ describe('FormPrintService', function () {
         expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
         expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
         expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
+        expect(printData.allergies).toBe(allergyResponse);
     });
 
     it('should handle print for the given print data for non coded diagnosis', function () {
@@ -164,7 +165,7 @@ describe('FormPrintService', function () {
             "conceptNameToDisplay": "WEIGHT",
             "valueAsString": "72.0"
         }]}
-        var allergyResponse = { data: [{}] };
+        var allergyResponse = '';
         var encounterResponse = { data: { encounterUuid: 'encounterUuid', visitUuid: 'visitUuid' }};
         var visitSummaryResponse = { data: {visitUuid: 'visitUuid', visitType: 'OPD'}}
 
@@ -181,6 +182,7 @@ describe('FormPrintService', function () {
         expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
         expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
         expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
+        expect(printData.allergies).toBe(allergyResponse);
     });
 
     it('should handle print for the given print data for coded diagnosis without mappings', function () {
@@ -222,7 +224,7 @@ describe('FormPrintService', function () {
             "conceptNameToDisplay": "WEIGHT",
             "valueAsString": "72.0"
         }]}
-        var allergyResponse = { data: [{}] };
+        var allergyResponse = '';
         var encounterResponse = { data: { encounterUuid: 'encounterUuid', visitUuid: 'visitUuid' }};
         var visitSummaryResponse = { data: {visitUuid: 'visitUuid', visitType: 'OPD'}}
 
@@ -239,6 +241,7 @@ describe('FormPrintService', function () {
         expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
         expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
         expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
+        expect(printData.allergies).toBe(allergyResponse);
     });
 
     it('should handle print for the given print data for multiple diagnosis', function () {
@@ -280,7 +283,31 @@ describe('FormPrintService', function () {
             "conceptNameToDisplay": "WEIGHT",
             "valueAsString": "72.0"
         }]}
-        var allergyResponse = { status: 200, data: { "entry":[
+        var allergyResponse = 'Pollen, Eggs';
+        var encounterResponse = { data: { encounterUuid: 'encounterUuid', visitUuid: 'visitUuid' }};
+        var visitSummaryResponse = { data: {visitUuid: 'visitUuid', visitType: 'OPD'}}
+
+        mockDiagnosisService(diagnosesResponse);
+        mockObservationsService(obsResponse);
+        mockEncounterService(encounterResponse);
+        mockAllergyService(allergyResponse);
+        mockVisitService(visitSummaryResponse);
+
+        formPrintService.printForm(printData, encounterUuid, location);
+        scope.$digest();
+        scope.$apply();
+        expect(diagnosisService.getPatientDiagnosis).toHaveBeenCalledWith('patientUuid');
+        expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
+        expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
+        expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
+        expect(printData.allergies).toBe(allergyResponse);
+    });
+});
+
+describe('FormPrintService allergies with real allergyService', function () {
+    var formPrintService, httpBackend, scope, noKnownAllergyUuid = 'no-known-allergy-uuid';
+
+    var fhirAllergyBundle = { "entry":[
             { 
               "fullUrl": "http://gcp-dev-ug.emr.cure.org/openmrs/ws/fhir2/R4/AllergyIntolerance/a4161c4d-c470-4180-b8bf-ca2e9a51a371",
               "resource": {
@@ -365,22 +392,77 @@ describe('FormPrintService', function () {
                 ]
               }
             }
-          ]} };
-        var encounterResponse = { data: { encounterUuid: 'encounterUuid', visitUuid: 'visitUuid' }};
-        var visitSummaryResponse = { data: {visitUuid: 'visitUuid', visitType: 'OPD'}}
+          ]};
 
-        mockDiagnosisService(diagnosesResponse);
-        mockObservationsService(obsResponse);
-        mockEncounterService(encounterResponse);
-        mockAllergyService(allergyResponse);
-        mockVisitService(visitSummaryResponse);
+    var buildPrintData = function () {
+        return {
+            printConfig: { templateUrl: 'common/views/formPrint.html', header: 'Form' },
+            patient: { uuid: 'patientUuid', givenName: 'Patient', familyName: 'One', identifier: 'BAH0001' }
+        };
+    };
 
-        formPrintService.printForm(printData, encounterUuid, location);
+    var nkaEntry = function () {
+        return { resource: { code: { coding: [{ code: noKnownAllergyUuid, display: 'No Known Allergy' }] } } };
+    };
+
+    beforeEach(function () {
+        module('bahmni.common.util');
+        module(function ($provide) {
+            var mockAppDescriptor = jasmine.createSpyObj('appDescriptor', ['getConfigValue', 'formatUrl']);
+            mockAppDescriptor.getConfigValue.and.returnValue(undefined);
+            mockAppDescriptor.formatUrl.and.callFake(function (url, params) {
+                return url.replace('{{patientUuid}}', params.patientUuid);
+            });
+            var mockAppService = jasmine.createSpyObj('appService', ['getAppDescriptor']);
+            mockAppService.getAppDescriptor.and.returnValue(mockAppDescriptor);
+            $provide.value('appService', mockAppService);
+            $provide.value('printer', jasmine.createSpyObj('printer', ['print']));
+            $provide.value('diagnosisService', jasmine.createSpyObj('diagnosisService', ['getPatientDiagnosis']));
+            $provide.value('observationsService', jasmine.createSpyObj('observationsService', ['fetch']));
+            $provide.value('encounterService', jasmine.createSpyObj('encounterService', ['findByEncounterUuid']));
+            $provide.value('visitService', jasmine.createSpyObj('visitService', ['getVisitSummary']));
+        });
+        inject(['formPrintService', '$httpBackend', '$rootScope', function (service, $httpBackend, $rootScope) {
+            formPrintService = service;
+            httpBackend = $httpBackend;
+            scope = $rootScope;
+            httpBackend.whenGET(/\/openmrs\/ws\/rest\/v1\/patient\/.*\/identifier/).respond(200, { results: [] });
+            httpBackend.whenGET(/globalproperty\?property=allergy\.concept\.noKnownAllergyUuid/).respond(200, noKnownAllergyUuid);
+        }]);
+    });
+
+    it('should set the display names of the documented allergies on the print data', function () {
+        var printData = buildPrintData();
+        httpBackend.whenGET(/AllergyIntolerance\?patient=patientUuid/).respond(200, fhirAllergyBundle);
+
+        formPrintService.printForm(printData, null, {});
+        httpBackend.flush();
         scope.$digest();
-        scope.$apply();
-        expect(diagnosisService.getPatientDiagnosis).toHaveBeenCalledWith('patientUuid');
-        expect(observationsService.fetch).toHaveBeenCalledWith('patientUuid', ["WEIGHT"], "latest", null, null, null, null, null);
-        expect(encounterService.findByEncounterUuid).toHaveBeenCalledWith('encounterUuid');
-        expect(allergyService.fetchAndProcessAllergies).toHaveBeenCalledWith('patientUuid');
+
+        expect(printData.allergies).toBe('Chocolate');
+    });
+
+    it('should omit No Known Allergy when another allergy is documented', function () {
+        var printData = buildPrintData();
+        var bundle = angular.copy(fhirAllergyBundle);
+        bundle.entry.push(nkaEntry());
+        httpBackend.whenGET(/AllergyIntolerance\?patient=patientUuid/).respond(200, bundle);
+
+        formPrintService.printForm(printData, null, {});
+        httpBackend.flush();
+        scope.$digest();
+
+        expect(printData.allergies).toBe('Chocolate');
+    });
+
+    it('should keep No Known Allergy when it is the only entry', function () {
+        var printData = buildPrintData();
+        httpBackend.whenGET(/AllergyIntolerance\?patient=patientUuid/).respond(200, { entry: [nkaEntry()] });
+
+        formPrintService.printForm(printData, null, {});
+        httpBackend.flush();
+        scope.$digest();
+
+        expect(printData.allergies).toBe('No Known Allergy');
     });
 });
