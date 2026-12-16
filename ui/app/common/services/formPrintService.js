@@ -42,17 +42,8 @@ angular.module('bahmni.common.util')
                         promises.push(encounterPromise);
                     }
                     printData.allergies = "";
-                    var allergyPromise = allergyService.getAllergyForPatient(printData.patient.uuid).then(function (response) {
-                        var allergies = response.data;
-                        var allergiesList = [];
-                        if (response.status === 200 && allergies.entry) {
-                            allergies.entry.forEach(function (allergy) {
-                                if (allergy.resource.code.coding) {
-                                    allergiesList.push(allergy.resource.code.coding[0].display);
-                                }
-                            });
-                        }
-                        printData.allergies = allergiesList.join(", ");
+                    var allergyPromise = allergyService.fetchAndProcessAllergies(printData.patient.uuid).then(function (allergiesText) {
+                        printData.allergies = allergiesText;
                     });
                     promises.push(allergyPromise);
 
