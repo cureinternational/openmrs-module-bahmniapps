@@ -166,3 +166,21 @@ CVE-2026-118664
 CVE-2026-137199
 # ws: memory exhaustion DoS via unbounded automatic pong responses; fixed in 8.23.0 etc. (micro-frontends 8.13.0)
 CVE-2026-140009
+# cross-spawn: command injection on Windows when the command is not a plain executable; fixed in 7.1.1, 6.0.8 (micro-frontends 7.0.3, ui 5.1.0/6.0.5). Build-time dev tooling only, Windows-only
+CVE-2026-137197
+# tar (node-tar) 6.1.15 in micro-frontends: multiple DoS/path handling CVEs fixed only in 8.x, which requires Node 18+ (build uses Node 14); build-time only dep via terser-webpack-plugin->cacache, never extracts untrusted archives
+CVE-2026-140118
+CVE-2026-140119
+CVE-2026-140229
+CVE-2026-140230
+CVE-2026-140231
+CVE-2026-140234
+CVE-2026-140236
+CVE-2026-140238
+CVE-2026-140239
+CVE-2026-140240
+CVE-2026-140244
+CVE-2026-140246
+CVE-2026-140247
+# dompurify 2.5.8 in ui: optional dependency of jspdf 2.5.2; fix is in 3.5.0 (major bump jspdf does not allow). Revisit when jspdf is upgraded
+CVE-2026-144292
