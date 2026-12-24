@@ -64,6 +64,11 @@ angular.module('bahmni.common.photoCapture')
                 context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, destX, destY, destWidth, destHeight);
             };
 
+            var openCaptureDialog = function () {
+                captureDialogElement.dialog('option', 'title', $translate.instant('TAKE_PATIENT_PHOTO_TITTLE'));
+                captureDialogElement.dialog('open');
+            };
+
             scope.launchPhotoCapturePopup = function () {
                 if (dialogOpen) {
                     alert("Please allow access to web camera and wait for photo capture dialog to be launched");
@@ -76,7 +81,7 @@ angular.module('bahmni.common.photoCapture')
                         .then(function (localMediaStream) {
                             captureVideo.srcObject = localMediaStream;
                             captureActiveStream = localMediaStream;
-                            captureDialogElement.dialog('open');
+                            openCaptureDialog();
                         }).catch(function (e) {
                             alert("Could not get access to web camera. Please allow access to web camera");
                         });
@@ -86,7 +91,7 @@ angular.module('bahmni.common.photoCapture')
                         function (localMediaStream) {
                             captureVideo.src = $window.URL.createObjectURL(localMediaStream);
                             captureActiveStream = localMediaStream;
-                            captureDialogElement.dialog('open');
+                            openCaptureDialog();
                         },
                         function () {
                             alert("Could not get access to web camera. Please allow access to web camera");
@@ -130,6 +135,7 @@ angular.module('bahmni.common.photoCapture')
                     return;
                 }
                 dialogOpen = true;
+                uploadDialogElement.dialog('option', 'title', $translate.instant('UPLOAD_PATIENT_PHOTO_TITLE'));
                 uploadDialogElement.dialog('open');
             };
 
