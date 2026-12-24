@@ -200,33 +200,43 @@ angular.module('bahmni.ipd')
                 $scope.buttonClicked = false;
             };
 
+            // The visit summary is loaded once when the patient view opens, so it can be stale by the time Admit is
+            // clicked (e.g. an OPD visit was started in Registration after this screen loaded). Re-read the patient's
+            // current active visit before deciding how to admit. If the refresh fails, fall back to what we already have.
+            var refreshActiveVisit = function () {
+                return getVisit().then(angular.noop, angular.noop);
+            };
+
             $scope.admit = function () {
                 setButtonClicked();
                 if (angular.isUndefined($rootScope.selectedBedInfo.bed)) {
                     messagingService.showMessage("error", "SELECT_BED_TO_ADMIT_PATIENT_DEFAULT_MESSAGE");
                     unsetButtonClicked();
-                } else if ($scope.visitSummary && $scope.visitSummary.visitType !== $scope.defaultVisitTypeName && !hideStartNewVisitPopUp) {
-                    if ($scope.enableAutoConvertToIPDVisit) {
-                        messagingService.showMessage("info", $translate.instant("MESSAGE_AUTO_CONVERT_TO_IPD_VISIT", {visitType: $scope.defaultVisitTypeName}));
-                        $scope.closeCurrentVisitAndStartNewVisit();
+                    return $q.when({});
+                }
+                return refreshActiveVisit().then(function () {
+                    if ($scope.visitSummary && $scope.visitSummary.visitType !== $scope.defaultVisitTypeName && !hideStartNewVisitPopUp) {
+                        if ($scope.enableAutoConvertToIPDVisit) {
+                            messagingService.showMessage("info", $translate.instant("MESSAGE_AUTO_CONVERT_TO_IPD_VISIT", {visitType: $scope.defaultVisitTypeName}));
+                            $scope.closeCurrentVisitAndStartNewVisit();
+                        } else {
+                            ngDialog.openConfirm({
+                                template: 'views/visitChangeConfirmation.html',
+                                scope: $scope,
+                                closeByEscape: true,
+                                preCloseCallback: unsetButtonClicked
+                            });
+                        }
                     } else {
                         ngDialog.openConfirm({
-                            template: 'views/visitChangeConfirmation.html',
+                            template: 'views/admitConfirmation.html',
                             scope: $scope,
                             closeByEscape: true,
+                            className: "ngdialog-theme-default ng-dialog-adt-popUp",
                             preCloseCallback: unsetButtonClicked
                         });
                     }
-                } else {
-                    ngDialog.openConfirm({
-                        template: 'views/admitConfirmation.html',
-                        scope: $scope,
-                        closeByEscape: true,
-                        className: "ngdialog-theme-default ng-dialog-adt-popUp",
-                        preCloseCallback: unsetButtonClicked
-                    });
-                }
-                return $q.when({});
+                });
             };
 
             $scope.cancelConfirmationDialog = function () {
@@ -380,12 +390,24 @@ angular.module('bahmni.ipd')
                         reloadStateWithContextParams();
                         return;
                     }
-                    if (hideStartNewVisitPopUp && $scope.visitSummary && getVisitTypeUuid($scope.visitSummary.visitType) !== defaultVisitTypeUuid) {
-                        $scope.closeCurrentVisitAndStartNewVisit();
-                    } else {
-                        createEncounterAndContinue();
-                        $scope.cancelConfirmationDialog();
-                    }
+                    // The confirmation dialog may have been open for a while, so check the current visit again.
+                    return refreshActiveVisit().then(function () {
+                        var inNonDefaultVisit = $scope.visitSummary && getVisitTypeUuid($scope.visitSummary.visitType) !== defaultVisitTypeUuid;
+                        if (inNonDefaultVisit && (hideStartNewVisitPopUp || $scope.enableAutoConvertToIPDVisit)) {
+                            $scope.closeCurrentVisitAndStartNewVisit();
+                        } else if (inNonDefaultVisit) {
+                            $scope.cancelConfirmationDialog();
+                            ngDialog.openConfirm({
+                                template: 'views/visitChangeConfirmation.html',
+                                scope: $scope,
+                                closeByEscape: true,
+                                preCloseCallback: unsetButtonClicked
+                            });
+                        } else {
+                            createEncounterAndContinue();
+                            $scope.cancelConfirmationDialog();
+                        }
+                    });
                 }));
             };
         }

@@ -109,8 +109,17 @@ describe("AdtController", function () {
         });
     };
 
+    // Admit re-reads the patient's active visit, so make the visit lookup return the given visit (or none).
+    var stubActiveVisit = function (visit) {
+        visitService.search.and.returnValue(specUtil.simplePromise({data: {results: visit ? [{uuid: visit.uuid}] : []}}));
+        if (visit) {
+            visitService.getVisitSummary.and.returnValue(specUtil.createFakePromise(visit));
+        }
+    };
+
     it("Should show confirmation dialog if patient's visit type is not defaultVisitType and hideStartNewVisitPopUp is not present", function () {
         scope.visitSummary = {"visitType": "OPD"};
+        stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
         appService.getAppDescriptor.and.returnValue({
             getConfigValue: function (key) {
                 var configs = {hideStartNewVisitPopUp: false, dashboard: ''};
@@ -138,6 +147,7 @@ describe("AdtController", function () {
 
     it("Should show confirmation dialog if patient's visit type is not defaultVisitType and hideStartNewVisitPopUp is present", function () {
         scope.visitSummary = {"visitType": "OPD"};
+        stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
         appService.getAppDescriptor.and.returnValue({
             getConfigValue: function (key) {
                 var configs = {hideStartNewVisitPopUp: true, dashboard: ''};
@@ -706,6 +716,7 @@ describe("AdtController", function () {
         });
 
         scope.visitSummary = {"visitType": "IPD", "uuid": "visitUuid"};
+        stubActiveVisit({"visitType": "IPD", "uuid": "visitUuid"});
         scope.patient = {uuid: "123"};
         scope.adtObservations = [];
 
@@ -769,7 +780,7 @@ describe("AdtController", function () {
             };
         };
 
-        visitService.getVisitSummary.and.returnValue(specUtil.createFakePromise(visitSummary));
+        stubActiveVisit(visitSummary);
         visitService.endVisitAndCreateEncounter.and.returnValue(specUtil.simplePromise({data: {patientUuid: "patientUuid", encounterUuid: "encounterUuid"}}));
         encounterService.buildEncounter.and.returnValue({encounterUuid: 'uuid'});
 
@@ -790,7 +801,133 @@ describe("AdtController", function () {
         expect(messagingService.showMessage).toHaveBeenCalledWith('info', "Bed " + rootScope.selectedBedInfo.bed.bedNumber + " is assigned successfully");
         expect(scope.visitSummary.visitType).toBe(visitSummary.visitType);
         expect(scope.visitSummary.uuid).toBe(visitSummary.uuid);
-        expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("visitUuid", {encounterUuid: 'uuid'});
+        // the visit is re-read before admitting, so the refreshed visit is the one that gets closed
+        expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("visitUuid2", {encounterUuid: 'uuid'});
         expect(ngDialog.close).toHaveBeenCalled();
+    });
+
+    describe("stale visit summary at admit time", function () {
+        var autoConvertConfig = function (enableAutoConvert, hideStartNewVisitPopUp) {
+            appService.getAppDescriptor.and.returnValue({
+                getConfigValue: function (key) {
+                    var configs = {
+                        defaultVisitType: "IPD",
+                        hideStartNewVisitPopUp: hideStartNewVisitPopUp,
+                        enableAutoConvertToIPDVisit: enableAutoConvert,
+                        dashboard: ''
+                    };
+                    return configs[key];
+                },
+                getExtensions: function () {
+                    return {maxPatientsPerBed: 2};
+                },
+                getConfig: function () {
+                }
+            });
+        };
+
+        beforeEach(function () {
+            scope.adtObservations = [];
+            visitService.endVisitAndCreateEncounter.and.returnValue(specUtil.simplePromise({data: {patientUuid: "patientUuid", encounterUuid: "encounterUuid"}}));
+            encounterService.buildEncounter.and.returnValue({encounterUuid: 'uuid'});
+        });
+
+        it("should auto-convert the OPD visit on admit when the screen loaded before the visit existed", function () {
+            autoConvertConfig(true, false);
+            stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
+            createController();
+            scope.visitSummary = null;
+
+            scope.admit();
+
+            expect(visitService.search).toHaveBeenCalledWith(jasmine.objectContaining({patient: "patientUuid", includeInactive: false}));
+            expect(messagingService.showMessage).toHaveBeenCalledWith("info", undefined);
+            expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("opdVisitUuid", {encounterUuid: 'uuid'});
+            expect(encounterService.create).not.toHaveBeenCalled();
+        });
+
+        it("should auto-convert the OPD visit on admit when the loaded visit summary is an outdated IPD visit", function () {
+            autoConvertConfig(true, false);
+            stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
+            createController();
+            scope.visitSummary = {"visitType": "IPD", "uuid": "oldIpdVisitUuid"};
+
+            scope.admit();
+
+            expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("opdVisitUuid", {encounterUuid: 'uuid'});
+            expect(ngDialog.openConfirm).not.toHaveBeenCalled();
+        });
+
+        it("should open the admit confirmation when there is no active visit", function () {
+            autoConvertConfig(true, false);
+            stubActiveVisit(null);
+            createController();
+            scope.visitSummary = {"visitType": "OPD", "uuid": "closedVisitUuid"};
+
+            scope.admit();
+
+            expect(scope.visitSummary).toBeNull();
+            expect(ngDialog.openConfirm.calls.argsFor(0)[0].template).toBe('views/admitConfirmation.html');
+            expect(visitService.endVisitAndCreateEncounter).not.toHaveBeenCalled();
+        });
+
+        it("should fall back to the loaded visit summary when refreshing the active visit fails", function () {
+            autoConvertConfig(true, false);
+            visitService.search.and.returnValue({
+                then: function (successFn, failureFn) {
+                    return {
+                        then: function (nextSuccessFn, nextFailureFn) {
+                            if (nextFailureFn) {
+                                nextFailureFn();
+                            }
+                            // a rejection handled by the failure callback resolves the rest of the chain
+                            return {
+                                then: function (afterFn) {
+                                    afterFn({});
+                                    return {then: function () {}};
+                                }
+                            };
+                        }
+                    };
+                }
+            });
+            createController();
+            scope.visitSummary = {"visitType": "OPD", "uuid": "loadedVisitUuid"};
+
+            scope.admit();
+
+            expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("loadedVisitUuid", {encounterUuid: 'uuid'});
+        });
+
+        it("should auto-convert from the confirmation dialog when hideStartNewVisitPopUp is off but auto convert is on", function () {
+            var bed = {bedId: 4, bedNumber: "402/1"};
+            rootScope.selectedBedInfo = {bed: bed};
+            bedService.getCompleteBedDetailsByBedId.and.returnValue(specUtil.simplePromise({data: {bed: bed, patients: []}}));
+            autoConvertConfig(true, false);
+            stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
+            createController();
+            scope.visitSummary = null;
+
+            scope.admitConfirmation();
+
+            expect(visitService.endVisitAndCreateEncounter).toHaveBeenCalledWith("opdVisitUuid", {encounterUuid: 'uuid'});
+            expect(encounterService.create).not.toHaveBeenCalled();
+        });
+
+        it("should offer the visit change dialog from the confirmation dialog when neither auto convert nor hide popup is set", function () {
+            var bed = {bedId: 4, bedNumber: "402/1"};
+            rootScope.selectedBedInfo = {bed: bed};
+            bedService.getCompleteBedDetailsByBedId.and.returnValue(specUtil.simplePromise({data: {bed: bed, patients: []}}));
+            autoConvertConfig(false, false);
+            stubActiveVisit({"visitType": "OPD", "uuid": "opdVisitUuid"});
+            createController();
+            scope.visitSummary = null;
+
+            scope.admitConfirmation();
+
+            expect(ngDialog.openConfirm.calls.argsFor(0)[0].template).toBe('views/visitChangeConfirmation.html');
+            expect(encounterService.create).not.toHaveBeenCalled();
+            expect(visitService.endVisitAndCreateEncounter).not.toHaveBeenCalled();
+        });
     });
 });
